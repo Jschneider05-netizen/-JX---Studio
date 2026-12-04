@@ -13,7 +13,19 @@ const reply = (data: object, status = 200) => NextResponse.json(data, { status, 
 const testEmails = () => [...new Set([testCopy.toLowerCase(), ...(process.env.PRAXIS_TEST_EMAILS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean)])];
 const validEmail = (s: string) => s.length <= 254 && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(s);
 const ready = () => Boolean(process.env.PRAXIS_MAIL_ENABLED === "true" && process.env.PRAXIS_RESEND_API_KEY && process.env.PRAXIS_MAIL_FROM && testEmails().length && testEmails().every(validEmail));
-export async function GET() { return reply({ available: ready(), testMode: true }); }
+export async function GET() {
+  console.log("[PRAXIS DEBUG]", {
+    enabled: process.env.PRAXIS_MAIL_ENABLED === "true",
+    apiKeyPresent: Boolean(process.env.PRAXIS_RESEND_API_KEY),
+    senderPresent: Boolean(process.env.PRAXIS_MAIL_FROM),
+    testEmailsValid: testEmails().every(validEmail)
+  });
+  return reply({
+    available: ready(),
+    testMode: true,
+    version: "1.8-debug"
+  });
+}
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c] || c));
 const linesHtml = (s: string) => escapeHtml(s).replace(/\r\n|\r|\n/g, "<br>");
