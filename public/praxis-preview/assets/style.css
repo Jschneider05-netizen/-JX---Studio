@@ -68,3 +68,7 @@ img{height:auto;max-width:100%}.photo img,.portrait img{height:auto;display:bloc
 /* V1.4 – Gruppenfoto auf der Teamseite */
 .team-group-photo{margin:0 0 32px;width:100%}.team-group-photo img{display:block;width:100%;height:auto;border-radius:10px}
 @media(max-width:700px){.team-group-photo{margin-bottom:20px}}
+
+/* V1.6 – Abstand nach der Mitarbeiterliste */
+.team-group-photo{margin:32px 0 0;}
+@media(max-width:700px){.team-group-photo{margin:24px 0 0;}}
