@@ -42,7 +42,7 @@ if(form){
   try{
    const response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('anfrage-name').value,email:document.getElementById('anfrage-email').value,concern:concern.value,specialty:field.hidden?'':specialty.value,other:other.hidden?'':document.getElementById('sonstige').value,message:document.getElementById('anfrage-text').value,consent:document.getElementById('anfrage-consent').checked,website:document.getElementById('anfrage-website').value})});
    const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'Der Versand war nicht möglich.');
-   form.reset();update();status.textContent=result.confirmationSent?'Ihre Nachricht wurde gesendet. Eine automatische Eingangsbestätigung wurde an Ihre E-Mail-Adresse versandt. Ein Termin ist erst nach Bestätigung vereinbart.':'Ihre Nachricht wurde gesendet. Die automatische Eingangsbestätigung konnte jedoch nicht verschickt werden. Bitte senden Sie Ihre Anfrage nicht erneut.';
+   form.reset();update();status.textContent='Ihre Nachricht wurde zum Versand angenommen. Ein Termin ist erst nach Bestätigung durch die Praxis vereinbart.';
   }catch(error){status.textContent=error.message==='Failed to fetch'?'Die Verbindung ist fehlgeschlagen. Bitte versuchen Sie es erneut oder rufen Sie uns an.':error.message||'Der Versand war nicht möglich.';}
   finally{button.disabled=!available;}
  });

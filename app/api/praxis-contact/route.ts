@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,16 +12,9 @@ const buckets = new Map<string, { count: number; until: number }>();
 const reply = (data: object, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const testEmails = () => [...new Set([testCopy.toLowerCase(), ...(process.env.PRAXIS_TEST_EMAILS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean)])];
 const validEmail = (s: string) => s.length <= 254 && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(s);
-const ready = () => Boolean(process.env.PRAXIS_MAIL_ENABLED === "true" && process.env.PRAXIS_GMAIL_CLIENT_ID && process.env.PRAXIS_GMAIL_CLIENT_SECRET && process.env.PRAXIS_GMAIL_REFRESH_TOKEN && testEmails().length && testEmails().every(validEmail));
+const ready = () => Boolean(process.env.PRAXIS_MAIL_ENABLED === "true" && process.env.PRAXIS_RESEND_API_KEY && process.env.PRAXIS_MAIL_FROM && testEmails().length && testEmails().every(validEmail));
 export async function GET() { return reply({ available: ready(), testMode: true }); }
 
-async function getAccessToken(): Promise<string> {
-  const res = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: process.env.PRAXIS_GMAIL_CLIENT_ID || "", client_secret: process.env.PRAXIS_GMAIL_CLIENT_SECRET || "", refresh_token: process.env.PRAXIS_GMAIL_REFRESH_TOKEN || "", grant_type: "refresh_token" }), signal: AbortSignal.timeout(12000) });
-  const data = await res.json() as { access_token?: string };
-  if (!res.ok || typeof data.access_token !== "string") throw new Error("OAuth token unavailable");
-  return data.access_token;
-}
-const encoded = (s: string) => `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`;
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c] || c));
 const linesHtml = (s: string) => escapeHtml(s).replace(/\r\n|\r|\n/g, "<br>");
 const paragraph = (html: string) => `<p style="margin:0 0 16px;line-height:1.65;font-size:16px;color:#263a49;">${html}</p>`;
@@ -29,20 +22,15 @@ const noticeBox = (html: string) => `<div style="background:#edf3f6;border-left:
 function emailLayout(title: string, preheader: string, content: string): string {
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(title)}</title></head><body style="margin:0;padding:0;background:#edf3f6;font-family:Arial,Helvetica,sans-serif;color:#263a49;"><div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(preheader)}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#edf3f6;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #c9d6df;border-radius:8px;overflow:hidden;"><tr><td style="height:7px;background:#17364d;font-size:0;">&nbsp;</td></tr><tr><td style="padding:24px 24px 20px;border-bottom:1px solid #c9d6df;"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td width="78" valign="middle"><img src="cid:praxis-logo" alt="Praxislogo" width="64" height="64" style="display:block;width:64px;height:64px;border:0;"></td><td valign="middle" style="color:#244d6d;font-size:19px;line-height:1.25;">Hausärzte<br><strong>Bremen Ost</strong><br><span style="font-size:11px;color:#526574;">Dr. Bolte · Stanko · Plam</span></td></tr></table></td></tr><tr><td style="padding:28px 24px;"><p style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#326384;font-weight:bold;margin:0 0 10px;">Hausärztliche Gemeinschaftspraxis</p><h1 style="font-size:27px;font-weight:600;line-height:1.25;color:#244d6d;margin:0 0 24px;">${escapeHtml(title)}</h1>${content}</td></tr><tr><td style="padding:22px 24px;background:#17364d;color:#ffffff;font-size:13px;line-height:1.7;"><strong>Hausärztliche Gemeinschaftspraxis Bremen Ost</strong><br>St.-Gotthard-Straße 41 · 28325 Bremen<br>Telefon: <a href="tel:+4942122226900" style="color:#ffffff;text-decoration:underline;">0421 2222 6900</a><br><a href="mailto:${mailbox}" style="color:#ffffff;text-decoration:underline;overflow-wrap:anywhere;">${mailbox}</a></td></tr></table></td></tr></table></body></html>`;
 }
-const wrap64 = (s: string) => s.match(/.{1,76}/g)?.join("\r\n") || "";
-const body64 = (s: string) => wrap64(Buffer.from(s, "utf8").toString("base64"));
-async function sendMail(token: string, to: string, subject: string, text: string, html: string, replyTo?: string, automatic = false, bcc?: string): Promise<void> {
-  const related = "related_" + randomUUID();
-  const alternative = "alternative_" + randomUUID();
-  const headers = [`From: ${encoded("Hausärzte Bremen Ost")} <${mailbox}>`, `To: ${to}`, `Subject: ${encoded(subject)}`, "MIME-Version: 1.0", `Content-Type: multipart/related; boundary="${related}"; type="multipart/alternative"`];
-  if (bcc) headers.push(`Bcc: ${bcc}`);
-  if (replyTo) headers.push(`Reply-To: ${replyTo}`);
-  if (automatic) headers.push("Auto-Submitted: auto-replied", "X-Auto-Response-Suppress: All");
-  const parts = [headers.join("\r\n"), "", `--${related}`, `Content-Type: multipart/alternative; boundary="${alternative}"`, "", `--${alternative}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", body64(text), `--${alternative}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", body64(html), `--${alternative}--`, `--${related}`, 'Content-Type: image/png; name="praxis-logo.png"', "Content-Transfer-Encoding: base64", "Content-ID: <praxis-logo>", 'Content-Disposition: inline; filename="praxis-logo.png"', "", wrap64(logoBase64), `--${related}--`, ""];
-  const raw = Buffer.from(parts.join("\r\n"), "utf8").toString("base64url");
-  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(mailbox)}/messages/send`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ raw }), signal: AbortSignal.timeout(12000) });
+async function sendMail(subject: string, text: string, html: string, replyTo: string): Promise<void> {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.PRAXIS_RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: process.env.PRAXIS_MAIL_FROM, to: [mailbox], bcc: [testCopy], subject, text, html, reply_to: replyTo, attachments: [{ filename: "praxis-logo.png", content: logoBase64, content_id: "praxis-logo", content_type: "image/png" }] }),
+    signal: AbortSignal.timeout(12000)
+  });
   const data = await res.json() as { id?: string };
-  if (!res.ok || !data.id) throw new Error("Gmail send failed");
+  if (!res.ok || !data.id) throw new Error("Resend send failed");
 }
 export async function POST(request: NextRequest) {
   const reject = (message: string, status: number) => reply({ ok: false, message }, status);
@@ -79,14 +67,8 @@ export async function POST(request: NextRequest) {
     const rows = [["Name", name], ["E-Mail-Adresse", email], ["Anliegen", concern], ...(concern === "Überweisung" ? [["Fachrichtung", specialty === "Sonstige" ? other : specialty]] : [])];
     const detailRows = rows.map(([key, value]) => `<tr><td valign="top" style="padding:10px 12px;border-bottom:1px solid #c9d6df;background:#edf3f6;color:#244d6d;font-size:14px;font-weight:bold;width:32%;">${escapeHtml(key)}</td><td valign="top" style="padding:10px 12px;border-bottom:1px solid #c9d6df;color:#263a49;font-size:14px;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(value)}</td></tr>`).join("");
     const practiceHtml = emailLayout("Neue Kontaktanfrage", "Eine neue Testanfrage ist eingegangen.", paragraph("Über das Kontaktformular ist eine neue Testanfrage eingegangen.") + `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #c9d6df;border-collapse:collapse;table-layout:fixed;margin:18px 0 24px;">${detailRows}</table><h2 style="font-size:17px;color:#244d6d;margin:0 0 10px;">Nachricht</h2><div style="padding:16px;background:#fafaf8;border:1px solid #c9d6df;line-height:1.65;overflow-wrap:anywhere;word-break:break-word;">${linesHtml(message)}</div>` + noticeBox("Testbetrieb: Diese Nachricht dient ausschließlich der Funktionsprüfung. Keine echten Patientendaten verwenden."));
-    let token: string;
-    try { token = await getAccessToken(); await sendMail(token, mailbox, "[TEST] Neue Anfrage – Hausärzte Bremen Ost", text, practiceHtml, email, false, testCopy); }
+    try { await sendMail("[TEST] Neue Anfrage – Hausärzte Bremen Ost", text, practiceHtml, email); }
     catch { return reject("Der Versand konnte nicht bestätigt werden. Bitte kontaktieren Sie die Praxis telefonisch, bevor Sie die Anfrage erneut senden.", 502); }
-    const greeting = `Guten Tag, ${name},`;
-    const confirmation = [greeting, "", "vielen Dank für Ihre Nachricht. Ihre Testanfrage ist bei uns eingegangen.", "Bitte beachten Sie, dass diese Eingangsbestätigung keine Terminvereinbarung darstellt.", "", "Dies ist eine automatisch generierte E-Mail. Bitte antworten Sie nicht auf diese Nachricht.", "", "Mit freundlichen Grüßen", "Ihr Praxisteam der Hausärztlichen Gemeinschaftspraxis Bremen Ost", "St.-Gotthard-Straße 41, 28325 Bremen", "Telefon: 0421 2222 6900"].join("\n");
-    const confirmationHtml = emailLayout("Ihre Anfrage ist eingegangen.", "Vielen Dank für Ihre Nachricht.", paragraph(escapeHtml(greeting)) + paragraph("Vielen Dank für Ihre Nachricht. Ihre Testanfrage ist bei uns eingegangen.") + paragraph("Bitte beachten Sie, dass diese Eingangsbestätigung keine Terminvereinbarung darstellt.") + paragraph("Mit freundlichen Grüßen<br><strong>Ihr Praxisteam Bremen Ost</strong>") + noticeBox("Dies ist eine automatisch generierte E-Mail. Bitte antworten Sie nicht auf diese Nachricht."));
-    try { await sendMail(token, email, "Eingangsbestätigung – Hausärzte Bremen Ost (Test)", confirmation, confirmationHtml, undefined, true); }
-    catch { return reply({ ok: true, confirmationSent: false }); }
-    return reply({ ok: true, confirmationSent: true });
+    return reply({ ok: true });
   } catch { return reject("Die Anfrage konnte nicht verarbeitet werden. Bitte überprüfen Sie Ihre Eingaben.", 400); }
 }
